@@ -38,6 +38,7 @@ const profileEnvFiles = process.env.ENV_PROFILE
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      ignoreEnvFile: process.env.ENV_FILES_DISABLED === 'true',
       envFilePath: [
         ...explicitEnvFiles,
         ...profileEnvFiles,

@@ -13,6 +13,8 @@
 #                                                   a new environment's database in a container the
 #                                                   compose config doesn't describe (a client's stack)
 #
+# BOOTSTRAP_ENV_FILE sets the file to read persona passwords from.
+#
 # Refuses a database that already has a ledger or an agents table: this is for
 # new environments only.
 set -euo pipefail
@@ -20,15 +22,17 @@ ROOT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)"
 cd "${ROOT_DIR}"
 export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 # shellcheck source=../lib/deployed-db.sh
-source "${ROOT_DIR}/scripts/lib/deployed-db.sh"
-# A new environment's own database in a container you name. The fresh-database
-# check below still refuses anything that already has a schema.
-if [[ -n "${BOOTSTRAP_DB_CONTAINER:-}" ]]; then DB_CONTAINER="${BOOTSTRAP_DB_CONTAINER}"; fi
+if [[ -n "${BOOTSTRAP_DB_CONTAINER:-}" ]]; then
+  DB_CONTAINER="${BOOTSTRAP_DB_CONTAINER}"
+else
+  source "${ROOT_DIR}/scripts/lib/deployed-db.sh"
+fi
+ENV_FILE="${BOOTSTRAP_ENV_FILE-.env}"
 
 DATABASE=postgres
 if [[ "${1:-}" == "--database" ]]; then DATABASE="${2:?--database needs a name}"; fi
 PW="$(docker exec "${DB_CONTAINER}" printenv POSTGRES_PASSWORD)"
-run() { docker exec -i -e PGPASSWORD="${PW}" "${DB_CONTAINER}" psql -U supabase_admin -d "${DATABASE}" -X -q -v ON_ERROR_STOP=1 "$@"; }
+run() { PGPASSWORD="${PW}" docker exec -i -e PGPASSWORD "${DB_CONTAINER}" psql -U supabase_admin -d "${DATABASE}" -X -q -v ON_ERROR_STOP=1 "$@"; }
 CUTOFF="$(cat supabase/baseline/CUTOFF)"
 
 # migrate-deployed.sh may already have created an empty ledger; an empty one is fine.
@@ -58,9 +62,9 @@ run < supabase/baseline/system-user.sql >/dev/null
 # shows in a process list, an error message or a log.
 set_persona_password() {
   local email="$1" key="$2" value
-  value="$(grep -E "^${key}=" .env 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+  value="$(grep -E "^${key}=" "${ENV_FILE}" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
   if [[ -z "${value}" ]]; then
-    echo "${key} is not set in .env: ${email} keeps a random password and cannot sign in until you set one." >&2
+    echo "${key} is not set in ${ENV_FILE}: ${email} keeps a random password and cannot sign in until you set one." >&2
     return
   fi
   local updated

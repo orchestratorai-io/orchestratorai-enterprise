@@ -19,6 +19,7 @@
     "dev:web": "cd apps/web && VITE_PLATFORM_WEB_PORT=6701 VITE_API_BASE_URL=/api VITE_API_PROXY_TARGET=http://127.0.0.1:6700 VITE_MONOLITH_MODE=true npm run dev",
     "test:all": "./scripts/test-all.sh",
     "test:integration": "jest --config tests/integration/jest.config.ts --runInBand",
+    "test:integration:fixture": "env -i HOME=\"$HOME\" PATH=\"$PATH\" bash tests/integration/run-fixture.sh",
     "test:integration:auth": "jest --config tests/integration/jest.config.ts --testPathPattern 01-auth",
     "test:integration:health": "jest --config tests/integration/jest.config.ts --testPathPattern 02-health",
     "test:integration:security": "jest --config tests/integration/jest.config.ts --testPathPattern 03-ambient-secure-boundaries --runInBand",
