@@ -24,9 +24,14 @@ async function bootstrap(): Promise<void> {
     bodyParser: false,
   });
   const port = readRequiredPort();
+  const host = process.env.PLATFORM_API_HOST;
   configureApplication(app);
 
-  await app.listen(port);
+  if (host === undefined) {
+    await app.listen(port);
+  } else {
+    await app.listen(port, host);
+  }
 }
 
 void bootstrap();

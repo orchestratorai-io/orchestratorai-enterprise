@@ -10,7 +10,7 @@
 ARG TURBO_FILTER
 ARG APP_DIR
 
-FROM node:22-bookworm-slim AS build
+FROM node:22.23.5-bookworm-slim AS build
 WORKDIR /app
 ENV NO_UPDATE_NOTIFIER=1 \
     NPM_CONFIG_AUDIT=false \

@@ -47,7 +47,7 @@ function readRequiredDevProxyTarget(apiBaseUrl: string): string {
 }
 
 export default defineConfig(({ command, mode }) => {
-  const env = loadEnv(mode, path.resolve(__dirname, '../../'), 'VITE_');
+  const env = loadEnv(mode, path.resolve(import.meta.dirname, '../../'), 'VITE_');
   const webPort = readRequiredPort(env);
   const apiBaseUrl = readRequiredApiBaseUrl(env);
   const devProxyTarget = command === 'serve' ? readRequiredDevProxyTarget(apiBaseUrl) : undefined;
@@ -58,11 +58,11 @@ export default defineConfig(({ command, mode }) => {
       __BUNDLED_DEV__: false,
     },
     plugins: [vue()],
-    envDir: path.resolve(__dirname, '../../'),
+    envDir: path.resolve(import.meta.dirname, '../../'),
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
-        '@orchestratorai/ui': path.resolve(__dirname, '../../packages/ui'),
+        '@': path.resolve(import.meta.dirname, './src'),
+        '@orchestratorai/ui': path.resolve(import.meta.dirname, '../../packages/ui'),
       },
       preserveSymlinks: true,
     },
@@ -123,9 +123,7 @@ export default defineConfig(({ command, mode }) => {
       // bundler resolves; tests transform it the same way instead of loading
       // it with Node's stricter ESM resolver.
       server: { deps: { inline: ['@orchestrator-ai/transport-types'] } },
-      // Node 25+ defines its own global localStorage (undefined without
-      // --localstorage-file), which shadows jsdom's; tests use jsdom's.
-      execArgv: ['--no-experimental-webstorage'],
+      setupFiles: ['./src/test/setup.ts'],
     },
   };
 });

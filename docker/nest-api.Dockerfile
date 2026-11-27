@@ -8,7 +8,7 @@
 ARG TURBO_FILTER
 ARG APP_DIR
 
-FROM node:22-bookworm-slim AS build
+FROM node:22.23.5-bookworm-slim AS build
 WORKDIR /app
 ENV NO_UPDATE_NOTIFIER=1 \
     NPM_CONFIG_AUDIT=false \
@@ -24,7 +24,7 @@ ARG TURBO_FILTER
 RUN npx turbo run build --filter="${TURBO_FILTER}"
 RUN npm prune --omit=dev --no-audit --fund=false --loglevel=error
 
-FROM node:22-bookworm-slim AS runner
+FROM node:22.23.5-bookworm-slim AS runner
 ARG APP_DIR
 WORKDIR /app
 ENV NODE_ENV=production
