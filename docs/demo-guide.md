@@ -27,7 +27,7 @@ customer environment. Use synthetic or approved demonstration data only.
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js version pinned in `.nvmrc` (`nvm install && nvm use`)
 - npm 10+
 - Docker or a local Supabase/Postgres stack
 - Optional: Ollama with `nomic-embed-text` for local RAG ingestion
