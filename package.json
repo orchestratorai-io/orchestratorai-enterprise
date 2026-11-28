@@ -2,7 +2,7 @@
   "name": "orchestratorai-enterprise",
   "private": true,
   "license": "MIT",
-  "packageManager": "npm@10.2.4",
+  "packageManager": "npm@10.9.9",
   "scripts": {
     "build": "turbo run build",
     "test": "turbo run test",

@@ -18,10 +18,11 @@ ENV NO_UPDATE_NOTIFIER=1 \
     NPM_CONFIG_LOGLEVEL=error \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     TURBO_TELEMETRY_DISABLED=1
-COPY package.json package-lock.json turbo.json ./
+COPY .nvmrc package.json package-lock.json turbo.json ./
+COPY scripts/assert-node-runtime.sh scripts/
 COPY packages ./packages
 COPY apps ./apps
-RUN npm ci --no-audit --fund=false --loglevel=error
+RUN bash scripts/assert-node-runtime.sh && npm ci --no-audit --fund=false --loglevel=error
 
 # Shared provider selectors (validated in prod by several Vue entrypoints)
 ARG VITE_AUTH_PROVIDER=supabase

@@ -3,11 +3,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-expected_node="v$(cat .nvmrc)"
-if [[ "$(node --version)" != "$expected_node" ]]; then
-  echo "Use Node $expected_node (nvm install && nvm use)." >&2
-  exit 1
-fi
+bash scripts/assert-node-runtime.sh
 local_docker="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
 if [[ "$local_docker" != unix://* ]]; then
   echo "The integration fixture requires a local Docker Unix socket." >&2
@@ -17,7 +13,12 @@ if [[ ! -x node_modules/.bin/turbo ]]; then
   echo "Install the lockfile dependencies with npm ci." >&2
   exit 1
 fi
-TURBO_TELEMETRY_DISABLED=1 npm run build -- --filter=@orchestratorai/platform-api
+export TURBO_TELEMETRY_DISABLED=1
+case "${1-}" in
+  '') npm run build -- --filter=@orchestratorai/platform-api ;;
+  --full) npm run build -- --force ;;
+  *) echo "Usage: npm run test:integration:fixture -- [--full]" >&2; exit 2 ;;
+esac
 
 state="$(mktemp -d "${TMPDIR:-/tmp}/oai-http.XXXXXXXX")"
 fixture="oai-http-$(openssl rand -hex 8)"
@@ -181,12 +182,12 @@ YAML
   [[ "$gateway_port" == 127.0.0.1:* ]]
   supabase_url="http://$gateway_port"
   db_url="postgresql://postgres:${POSTGRES_PASSWORD}@${db_port}/postgres"
-  api_port="$(node -e 'const net = require("node:net"); const server = net.createServer(); server.listen(0, "127.0.0.1", () => { console.log(server.address().port); server.close(); });')"
   gatehouse_key="$(node -e 'const crypto = require("node:crypto"); const pair = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" }); console.log(JSON.stringify({ ...pair.privateKey.export({ format: "jwk" }), kid: "oai11-fixture" }));')"
   export PLATFORM_API_HOST=127.0.0.1
-  export PLATFORM_API_PORT="$api_port"
-  export PLATFORM_API_URL=http://127.0.0.1:$api_port
-  export PUBLIC_WEB_URL=http://127.0.0.1:$api_port
+  export PLATFORM_API_PORT=0
+  export PLATFORM_API_LISTENER_FILE="$state/api-listener"
+  export PLATFORM_API_URL=http://127.0.0.1:0
+  export PUBLIC_WEB_URL="$PLATFORM_API_URL"
   export DATABASE_URL="$db_url"
   export TEST_DATABASE_URL="$db_url"
   export BUSINESS_DB_PROVIDER=postgresql
@@ -212,8 +213,8 @@ YAML
   export WORKFLOW_WORKER_MAX_CONCURRENT=3
   export WORKFLOW_WORKER_LEASE_SECONDS=120
   export WORKFLOW_PROVIDER_CONCURRENCY='{"ollama":2}'
-  export DECISION_BASE_URL=http://127.0.0.1:$api_port
-  export OLLAMA_BASE_URL=http://127.0.0.1:$api_port
+  export DECISION_BASE_URL="$supabase_url"
+  export OLLAMA_BASE_URL="$supabase_url"
   export DEFAULT_LLM_PROVIDER=ollama
   export DEFAULT_LLM_MODEL=llama3.2
   export EMBEDDING_MODEL=nomic-embed-text
@@ -223,7 +224,7 @@ YAML
 
 setup_fixture >"$state/setup.log" 2>&1
 printf 'PostgREST schemas: %s\nSearch path: %s\nRecorded migrations: %s\n' "$schemas" "$search_path" "$migration_count"
-printf 'Loopback bindings: Postgres %s, gateway %s, API %s\n' "$db_port" "$supabase_url" "$PLATFORM_API_URL"
+printf 'Loopback bindings: Postgres %s, gateway %s\n' "$db_port" "$supabase_url"
 export ENV_FILES_DISABLED=true
 
 probe_http() {
@@ -235,11 +236,28 @@ wait_for probe_http "$SUPABASE_URL/auth/v1/health"
 wait_for probe_http "$SUPABASE_URL/storage/v1/status"
 wait_for probe_http "$SUPABASE_URL/rest/v1/"
 
+if [[ "${1-}" == --full ]]; then
+  phase="lint, types, unit and DB specs"
+  result=0
+  env -i HOME="$HOME" PATH="$PATH" CI=1 NO_COLOR=1 TEST_DATABASE_URL="$TEST_DATABASE_URL" npm run test:all \
+    >"$state/full-gate.log" 2>&1 || result=$?
+  awk '/^(Node |lint |types |apps\/|packages\/|transport-types|Lint and types)/' "$state/full-gate.log"
+  if (( result != 0 )); then exit "$result"; fi
+fi
+
 phase="API startup"
 (cd apps/api && exec node dist/main.js) >"$state/api.log" 2>&1 &
 api_pid=$!
+for ((attempt=0; attempt<60; attempt++)); do
+  kill -0 "$api_pid"
+  if [[ -s "$PLATFORM_API_LISTENER_FILE" ]]; then break; fi
+  sleep 1
+done
+PLATFORM_API_URL="$(cat "$PLATFORM_API_LISTENER_FILE")"
+[[ "$PLATFORM_API_URL" =~ ^http://127\.0\.0\.1:[1-9][0-9]*$ ]]
+export PLATFORM_API_PORT="${PLATFORM_API_URL##*:}"
 wait_for probe_http "$PLATFORM_API_URL/health"
-kill -0 "$api_pid"
+printf 'API listener: %s\n' "$PLATFORM_API_URL"
 
 phase="HTTP specs"
 status=0

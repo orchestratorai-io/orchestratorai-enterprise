@@ -15,7 +15,7 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"   # readlink: works via the ~/.local/bin symlink
 cd "${ROOT_DIR}"
-export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin"
 
 if [[ "${1:-}" != "--no-pull" ]]; then
   if [[ -n "$(git status --porcelain)" ]]; then
@@ -25,6 +25,7 @@ if [[ "${1:-}" != "--no-pull" ]]; then
   fi
   git pull -q --ff-only origin main
 fi
+bash scripts/assert-node-runtime.sh
 echo "Deploying $(git log --oneline -1)"
 
 # Apply any new migrations to the database this deployment actually reads.

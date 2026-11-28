@@ -6,5 +6,5 @@ export const API_PORTS = {
 export type Product = keyof typeof API_PORTS;
 
 export function apiUrl(product: Product): string {
-  return `http://localhost:${API_PORTS[product]}`;
+  return `http://${process.env.PLATFORM_API_HOST ?? 'localhost'}:${API_PORTS[product]}`;
 }
