@@ -48,7 +48,14 @@ Check service health:
 curl http://127.0.0.1:6700/health
 ```
 
-Open `http://127.0.0.1:6701`.
+Open `http://127.0.0.1:6701` and sign in with your local account. To seed a
+demo login in a fresh local database, set a unique local-only
+`DEMO_USER_PASSWORD` in your ignored root `.env` before running
+`scripts/baseline/bootstrap.sh` against that database. Enter
+`demo-user@orchestratorai.io` and that password in the form. If an existing
+local setup still uses the former Vite variable, rename it in your ignored
+`.env` before the next fresh bootstrap. Existing databases keep their
+established login passwords.
 
 ## Five-Minute Reviewer Walkthrough
 

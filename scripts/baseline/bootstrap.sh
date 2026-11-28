@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a fresh database from the baseline:
 #   supabase/baseline/schema.sql + seed.sql, the demo and admin login personas
-#   (passwords from VITE_DEMO_USER_PASSWORD and ADMIN_USER_PASSWORD in .env)
+#   (passwords from DEMO_USER_PASSWORD and ADMIN_USER_PASSWORD in .env)
 #   and the system user,
 #   then every migration after supabase/baseline/CUTOFF,
 # and record all of it in public.deployment_migrations, so
@@ -89,7 +89,7 @@ SQL
   fi
   echo "Set the password for ${email} from ${key}."
 }
-set_persona_password demo-user@orchestratorai.io VITE_DEMO_USER_PASSWORD
+set_persona_password demo-user@orchestratorai.io DEMO_USER_PASSWORD
 set_persona_password admin-user@orchestratorai.io ADMIN_USER_PASSWORD
 
 run >/dev/null <<'SQL'
