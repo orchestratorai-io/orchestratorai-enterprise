@@ -183,7 +183,7 @@ npm run dev:stop
 ### Required
 - Supabase running (REST 6010, Postgres 6011)
 - Root `.env` (see `.env.example`)
-- Node.js v20+
+- Node.js version pinned in `.nvmrc` (`nvm install && nvm use`)
 
 ### Deploy
 `npm run deploy:studio` builds and restarts the containers on the Studio and runs the observability smoke. Commit and push to main first (see `CODING.md`).

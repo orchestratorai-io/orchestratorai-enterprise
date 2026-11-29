@@ -1,0 +1,12 @@
+--- 20261006150000_lock_out_anon_and_authenticated.sql
++++ 20261006150000_lock_out_anon_and_authenticated.sql
+@@ -29,9 +29,6 @@
+ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public, authz REVOKE ALL ON TABLES FROM anon, authenticated;
+ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public, authz REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public, authz REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
+-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public, authz REVOKE ALL ON TABLES FROM anon, authenticated;
+-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public, authz REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public, authz REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
+
+ DO $$
+ DECLARE

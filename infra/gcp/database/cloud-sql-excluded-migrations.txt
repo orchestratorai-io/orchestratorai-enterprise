@@ -1,3 +1,5 @@
-# Supabase Auth owns these tables and credentials. The GCP profile uses Google
-# OIDC and authz identity links instead, so this migration is not applicable.
+# The GCP profile uses Google OIDC and authz identity links for sign-in.
 20260716150000_seed_demo_login_user.sql
+20260920120000_seed_admin_login_user.sql
+# The GCP profile provisions the media bucket in GCS.
+20261001140000_media_bucket.sql

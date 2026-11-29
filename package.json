@@ -2,7 +2,7 @@
   "name": "orchestratorai-enterprise",
   "private": true,
   "license": "MIT",
-  "packageManager": "npm@10.2.4",
+  "packageManager": "npm@10.9.9",
   "scripts": {
     "build": "turbo run build",
     "test": "turbo run test",
@@ -19,6 +19,7 @@
     "dev:web": "cd apps/web && VITE_PLATFORM_WEB_PORT=6701 VITE_API_BASE_URL=/api VITE_API_PROXY_TARGET=http://127.0.0.1:6700 VITE_MONOLITH_MODE=true npm run dev",
     "test:all": "./scripts/test-all.sh",
     "test:integration": "jest --config tests/integration/jest.config.ts --runInBand",
+    "test:integration:fixture": "env -i HOME=\"$HOME\" PATH=\"$PATH\" bash tests/integration/run-fixture.sh",
     "test:integration:auth": "jest --config tests/integration/jest.config.ts --testPathPattern 01-auth",
     "test:integration:health": "jest --config tests/integration/jest.config.ts --testPathPattern 02-health",
     "test:integration:security": "jest --config tests/integration/jest.config.ts --testPathPattern 03-ambient-secure-boundaries --runInBand",
@@ -38,17 +39,19 @@
   },
   "devDependencies": {
     "brace-expansion": "file:packages/brace-expansion-compat",
-    "concurrently": "^9.2.1",
+    "concurrently": "^9.2.5",
     "turbo": "^2.3.3"
   },
   "overrides": {
-    "body-parser": "2.3.0",
+    "@google-cloud/storage": {
+      "retry-request": "8.0.4",
+      "teeny-request": "10.1.4"
+    },
+    "body-parser": "2.4.0",
     "brace-expansion": "$brace-expansion",
-    "fast-uri": "4.1.2",
+    "fast-uri": "4.2.3",
     "gaxios": "7.3.0",
-    "js-yaml": "5.2.2",
-    "retry-request": "8.0.4",
-    "teeny-request": "10.1.4",
+    "js-yaml": "5.5.0",
     "uuid": "14.0.1"
   },
   "workspaces": [

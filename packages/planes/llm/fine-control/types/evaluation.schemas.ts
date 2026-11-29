@@ -105,7 +105,7 @@ const taskEvaluationRecordSchema = z
     accuracy_rating: z.number().nullable().optional(),
     user_notes: z.string().nullable().optional(),
     evaluation_timestamp: z.string().nullable().optional(),
-    evaluation_details: z.record(z.unknown()).nullable().optional(),
+    evaluation_details: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .passthrough();
 
@@ -132,7 +132,7 @@ const taskLLMMetadataSchema = z
       .object({
         providerId: z.string().nullable().optional(),
         modelId: z.string().nullable().optional(),
-        cidafmOptions: z.record(z.unknown()).nullable().optional(),
+        cidafmOptions: z.record(z.string(), z.unknown()).nullable().optional(),
       })
       .nullable()
       .optional(),
@@ -156,8 +156,8 @@ export const taskRecordSchema = z
     created_at: z.string().nullable().optional(),
     type: z.string().nullable().optional(),
     progress_message: z.string().nullable().optional(),
-    deliverable_metadata: z.record(z.unknown()).nullable().optional(),
-    metadata: z.record(z.unknown()).nullable().optional(),
+    deliverable_metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     response_metadata: taskResponseMetadataSchema,
     llm_metadata: taskLLMMetadataSchema,
     evaluation: taskEvaluationRecordSchema.nullable().optional(),

@@ -20,6 +20,8 @@ import {
   CreateUserResponseDto,
 } from '@/auth/dto/admin-user-management.dto';
 
+export const OIDC_LEGACY_IMPLICIT_ACCESS = Symbol('OIDC_LEGACY_IMPLICIT_ACCESS');
+
 @Injectable()
 export class ExternalOidcAuthService
   extends BaseAuthService
@@ -29,8 +31,13 @@ export class ExternalOidcAuthService
     @Inject(IDENTITY_PROVIDER) identityProvider: IdentityProvider,
     @Inject(DATABASE_SERVICE) db: DatabaseService,
     private readonly identityLinkService: InternalIdentityLinkService,
+    @Inject(OIDC_LEGACY_IMPLICIT_ACCESS) private readonly legacyImplicitAccess: boolean,
   ) {
     super(identityProvider, db);
+  }
+
+  protected override get useLegacyImplicitAccess(): boolean {
+    return this.legacyImplicitAccess;
   }
 
   // --- Session lifecycle: not supported for external OIDC ---
@@ -79,7 +86,7 @@ export class ExternalOidcAuthService
 
     // No identity link yet — check if a user with this email already exists
     if (principal.email) {
-      const { data: existingUser } = (await this.db
+      const { data: existingUser, error } = (await this.db
         .from('authz', 'users')
         .select('id')
         .eq('email', principal.email)
@@ -87,6 +94,10 @@ export class ExternalOidcAuthService
         data: { id: string } | null;
         error: { message: string } | null;
       };
+
+      if (error) {
+        throw new Error(`Failed to look up external identity profile: ${error.message}`);
+      }
 
       if (existingUser) {
         const userId = existingUser.id;
@@ -117,7 +128,7 @@ export class ExternalOidcAuthService
       id: newUserId,
       email,
       display_name: displayName,
-      organization_slug: 'demo-org',
+      organization_slug: this.useLegacyImplicitAccess ? 'demo-org' : null,
       status: 'active',
     });
 
@@ -134,9 +145,13 @@ export class ExternalOidcAuthService
     // Create identity link
     await this.identityLinkService.upsertIdentityLink(newUserId, principal);
 
-    // Default new users to read-only across all organizations. They can browse
-    // but not modify anything until an administrator elevates their role. The
-    // role name is overridable via DEFAULT_NEW_USER_ROLE.
+    // Google identity establishes who signed in. An administrator assigns
+    // tenant membership separately through RBAC.
+    if (!this.useLegacyImplicitAccess) {
+      return newUserId;
+    }
+
+    // Retain the configured first-login role for Auth0 and Azure OIDC.
     const defaultRole = process.env.DEFAULT_NEW_USER_ROLE || 'viewer';
     const { data: roleRow } = (await this.db
       .from('authz', 'rbac_roles')
@@ -176,14 +191,18 @@ export class ExternalOidcAuthService
     token: string,
   ): Promise<AuthenticatedUserResponseDto> {
     // Check if user profile exists
-    const { data: userData } = (await this.db
+    const { data: userData, error } = (await this.db
       .from('authz', 'users')
       .select('id')
       .eq('id', currentAuthUser.id)
-      .single()) as {
+      .maybeSingle()) as {
       data: { id: string } | null;
       error: { message: string } | null;
     };
+
+    if (error) {
+      throw new Error(`Failed to look up the linked user profile: ${error.message}`);
+    }
 
     if (!userData) {
       // Auto-provision the user profile (the identity link already exists
@@ -203,7 +222,7 @@ export class ExternalOidcAuthService
           id: currentAuthUser.id,
           email,
           display_name: displayName,
-          organization_slug: 'demo-org',
+        organization_slug: this.useLegacyImplicitAccess ? 'demo-org' : null,
           status: 'active',
         });
 

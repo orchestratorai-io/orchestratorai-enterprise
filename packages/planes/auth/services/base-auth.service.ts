@@ -101,6 +101,10 @@ export abstract class BaseAuthService implements AuthServiceProvider {
     }
   }
 
+  protected get useLegacyImplicitAccess(): boolean {
+    return true;
+  }
+
   async getCurrentUser(
     currentAuthUser: SupabaseAuthUserDto,
     _token: string,
@@ -131,6 +135,12 @@ export abstract class BaseAuthService implements AuthServiceProvider {
       )) as QueryResult<unknown>;
 
       if (orgsError) {
+        if (!this.useLegacyImplicitAccess) {
+          throw new HttpException(
+            'Could not fetch user organizations.',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
         this.logger.warn('Failed to get user organizations:', orgsError);
       }
 
@@ -140,7 +150,7 @@ export abstract class BaseAuthService implements AuthServiceProvider {
         ...new Set(typedOrgs.map((o) => o.organization_slug)),
       ];
 
-      if (organizationAccess.length === 0) {
+      if (this.useLegacyImplicitAccess && organizationAccess.length === 0) {
         if (typedUser.organization_slug) {
           organizationAccess.push(typedUser.organization_slug);
         } else {
@@ -151,7 +161,7 @@ export abstract class BaseAuthService implements AuthServiceProvider {
       const roles =
         typedOrgs.length > 0
           ? [...new Set(typedOrgs.map((o) => o.role_name))]
-          : ['member'];
+          : this.useLegacyImplicitAccess ? ['member'] : [];
 
       return {
         id: currentAuthUser.id,
@@ -195,11 +205,15 @@ export abstract class BaseAuthService implements AuthServiceProvider {
         return null;
       }
 
-      const { data: userOrgs } = (await this.db.rpc(
+      const { data: userOrgs, error: orgsError } = (await this.db.rpc(
         'rbac_get_user_organizations',
         { p_user_id: userId },
         'authz',
       )) as QueryResult<unknown>;
+
+      if (orgsError && !this.useLegacyImplicitAccess) {
+        throw new Error(`Could not fetch user organizations: ${orgsError.message}`);
+      }
 
       const typedOrgs =
         (userOrgs as Array<{
@@ -210,7 +224,7 @@ export abstract class BaseAuthService implements AuthServiceProvider {
       const roles =
         typedOrgs.length > 0
           ? [...new Set(typedOrgs.map((o) => o.role_name))]
-          : ['member'];
+          : this.useLegacyImplicitAccess ? ['member'] : [];
 
       const organizationAccess = [
         ...new Set(typedOrgs.map((o) => o.organization_slug)),

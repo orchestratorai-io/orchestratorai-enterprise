@@ -14,7 +14,7 @@ import { Auth0IdentityProvider } from './providers/auth0-identity.provider';
 import { AzureOidcIdentityProvider } from './providers/azure-oidc-identity.provider';
 import { GoogleOidcIdentityProvider } from './providers/google-oidc-identity.provider';
 import { SupabaseIdentityProvider } from './providers/supabase-identity.provider';
-import { ExternalOidcAuthService } from './services/external-oidc-auth.service';
+import { ExternalOidcAuthService, OIDC_LEGACY_IMPLICIT_ACCESS } from './services/external-oidc-auth.service';
 import { SupabaseAuthService } from './services/supabase-auth.service';
 
 /**
@@ -31,6 +31,12 @@ const needsSupabase = authProvider === 'supabase';
     InternalIdentityLinkService,
     ...(needsSupabase ? [SupabaseAuthService, SupabaseIdentityProvider] : []),
     ExternalOidcAuthService,
+    {
+      provide: OIDC_LEGACY_IMPLICIT_ACCESS,
+      useFactory: (config: ConfigService): boolean =>
+        ['auth0', 'azure_oidc'].includes(config.getOrThrow<string>('AUTH_PROVIDER')),
+      inject: [ConfigService],
+    },
     Auth0IdentityProvider,
     AzureOidcIdentityProvider,
     GoogleOidcIdentityProvider,

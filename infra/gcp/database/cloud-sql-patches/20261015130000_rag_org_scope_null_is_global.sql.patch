@@ -1,0 +1,44 @@
+--- 20261015130000_rag_org_scope_null_is_global.sql
++++ 20261015130000_rag_org_scope_null_is_global.sql
+@@ -41,6 +41,21 @@
+ -- than stall RAG traffic behind a long search.
+ SET LOCAL lock_timeout = '5s';
+
++-- Align the older Cloud SQL RAG baseline with the scoped function contract.
++ALTER TABLE rag_data.rag_document_chunks ADD COLUMN enrichment_version text;
++
++CREATE TABLE rag_data.rag_feedback_signals (
++  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
++  organization_slug text NOT NULL,
++  chunk_id uuid NOT NULL REFERENCES rag_data.rag_document_chunks(id) ON DELETE CASCADE,
++  user_id text NOT NULL,
++  signal_type text NOT NULL CHECK (signal_type IN ('thumbs_up', 'thumbs_down', 'use', 'irrelevant')),
++  query_text text NOT NULL,
++  created_at timestamptz NOT NULL DEFAULT now()
++);
++ALTER TABLE rag_data.rag_feedback_signals OWNER TO postgres;
++CREATE INDEX rag_feedback_signals_org_chunk_idx ON rag_data.rag_feedback_signals (organization_slug, chunk_id);
++
+ -- Visibility is now decided by the collection's organization. A document or
+ -- chunk stamped with another organization than its collection's would change
+ -- who sees it, so stop if one exists.
+@@ -165,7 +180,9 @@
+     ORDER BY ch.chunk_index;
+ $$;
+
+-CREATE OR REPLACE FUNCTION rag_data.rag_search(p_collection_id uuid, p_organization_slug text, p_query_embedding rag_data.vector, p_top_k integer DEFAULT 5, p_similarity_threshold double precision DEFAULT 0.5) RETURNS TABLE(chunk_id uuid, document_id uuid, document_filename character varying, content text, score double precision, page_number integer, chunk_index integer, char_offset integer, metadata jsonb, enrichment_version text)
++-- PostgreSQL requires drop/recreate for the extra output column.
++DROP FUNCTION rag_data.rag_search(uuid, text, rag_data.vector, integer, double precision);
++CREATE FUNCTION rag_data.rag_search(p_collection_id uuid, p_organization_slug text, p_query_embedding rag_data.vector, p_top_k integer DEFAULT 5, p_similarity_threshold double precision DEFAULT 0.5) RETURNS TABLE(chunk_id uuid, document_id uuid, document_filename character varying, content text, score double precision, page_number integer, chunk_index integer, char_offset integer, metadata jsonb, enrichment_version text)
+     LANGUAGE sql STABLE
+     AS $$
+     SELECT
+@@ -190,6 +207,8 @@
+     LIMIT p_top_k;
+ $$;
+
++REVOKE EXECUTE ON FUNCTION rag_data.rag_search(uuid, text, rag_data.vector, integer, double precision)
++  FROM PUBLIC, anon, authenticated;
+ ALTER TABLE rag_data.rag_collections ENABLE ROW LEVEL SECURITY;
+ ALTER TABLE rag_data.rag_documents ENABLE ROW LEVEL SECURITY;
+ ALTER TABLE rag_data.rag_document_chunks ENABLE ROW LEVEL SECURITY;

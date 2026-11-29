@@ -11,7 +11,9 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 cd "${ROOT_DIR}"
-export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin"
+
+bash scripts/assert-node-runtime.sh
 
 DB="${TEST_DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:6011/postgres}"
 export WORKFLOW_RUNS_TEST_DATABASE_URL="${DB}" HUMAN_REVIEW_TEST_DATABASE_URL="${DB}"

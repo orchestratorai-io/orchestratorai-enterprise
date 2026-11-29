@@ -11,7 +11,7 @@ OrchestratorAI Enterprise unified platform (NestJS API + Vue web, provider plane
 - `apps/api` (platform API), `apps/web` (Vue shell + modules)
 - Shared `packages/transport-types`, `packages/planes`, `packages/ui`
 - Local Supabase, Lightning profile services when used
-- Demo login autofill from env (`VITE_DEMO_USER_EMAIL` / `VITE_DEMO_USER_PASSWORD`, set only in the deployed `.env`; never commit a password). There is no admin login button, and public sign-up is off.
+- Local demo sign-in with the seeded member account and a server-side `DEMO_USER_PASSWORD` set before bootstrapping a fresh database. Enter credentials in the login form.
 
 ## Out of scope
 - Local Legal appliance → `~/projects/orchestratorai/orchestratorai-local`
