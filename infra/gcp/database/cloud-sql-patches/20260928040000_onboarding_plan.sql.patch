@@ -1,0 +1,23 @@
+--- 20260928040000_onboarding_plan.sql
++++ 20260928040000_onboarding_plan.sql
+@@ -37,11 +37,6 @@
+ ALTER TABLE hr.new_hires ENABLE ROW LEVEL SECURITY;
+ ALTER TABLE hr.onboarding_tasks ENABLE ROW LEVEL SECURITY;
+
+--- Inserts reach the ambient DB watcher through the change stream (Supabase
+--- Realtime). The trigger's condition skips a hire an onboarding run recorded
+--- itself (onboarding_run_id already set), so it never gets a second plan.
+-ALTER PUBLICATION supabase_realtime ADD TABLE hr.new_hires;
+-
+ INSERT INTO workflows.agent_definitions
+   (slug, name, description, instructions, model_role, output_format, input_schema, output_schema, max_tokens)
+ VALUES
+@@ -69,7 +64,7 @@
+        'database', '{"schema": "hr", "table": "new_hires", "events": ["INSERT"]}'::jsonb,
+        'workflow', '{"workflowSlug": "onboarding-plan", "inputFromEvent": {"hireId": "new.id"}}'::jsonb,
+        0, u.id
+-FROM auth.users u WHERE u.email = 'admin-user@orchestratorai.io'
++FROM auth.users u WHERE u.id = '00000000-0000-0000-0000-000000000000'
+   AND NOT EXISTS (SELECT 1 FROM ambient.triggers WHERE org_slug = 'human-resources' AND name = 'New hire onboarding');
+
+ COMMIT;

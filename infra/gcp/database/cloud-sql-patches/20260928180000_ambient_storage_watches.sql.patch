@@ -1,0 +1,28 @@
+--- 20260928180000_ambient_storage_watches.sql
++++ 20260928180000_ambient_storage_watches.sql
+@@ -1,9 +1,7 @@
+ -- Watched storage folders (effort: ambient push and A2A agents, Phase 4).
+ -- A file that lands in a watched bucket folder raises a named ambient event
+ -- (e.g. invoice.received): the same event an A2A partner can push, so the
+--- same triggers answer both. The storage watcher follows storage.objects
+--- inserts through the database change stream, so the table joins the
+--- realtime publication.
++-- same triggers answer both. This migration creates the watch registry.
+ BEGIN;
+
+ CREATE TABLE ambient.storage_watches (
+@@ -21,14 +19,4 @@
+ ALTER TABLE ambient.storage_watches OWNER TO postgres;
+ CREATE INDEX ambient_storage_watches_bucket_idx ON ambient.storage_watches (bucket) WHERE enabled;
+
+-DO $$
+-BEGIN
+-  IF NOT EXISTS (
+-    SELECT 1 FROM pg_publication_tables
+-    WHERE pubname = 'supabase_realtime' AND schemaname = 'storage' AND tablename = 'objects'
+-  ) THEN
+-    ALTER PUBLICATION supabase_realtime ADD TABLE storage.objects;
+-  END IF;
+-END $$;
+-
+ COMMIT;

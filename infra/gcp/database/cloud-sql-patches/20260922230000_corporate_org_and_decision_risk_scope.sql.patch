@@ -1,0 +1,12 @@
+--- 20260922230000_corporate_org_and_decision_risk_scope.sql
++++ 20260922230000_corporate_org_and_decision_risk_scope.sql
+@@ -212,4 +212,9 @@
+   WHERE dc.scope_id = scope.id AND dc.role = v.role AND dc.version = 1
+ );
+
++-- The Submittal Review model profiles and Gatehouse agent reference this org.
++INSERT INTO public.organizations (slug, name, description)
++VALUES ('building', 'Building Demo', 'Residential builder demo organization for warranty claim workflows')
++ON CONFLICT (slug) DO NOTHING;
++
+ COMMIT;

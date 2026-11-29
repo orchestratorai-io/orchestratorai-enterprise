@@ -1,0 +1,16 @@
+--- 20260927100000_local_model_availability.sql
++++ 20260927100000_local_model_availability.sql
+@@ -28,4 +28,13 @@
+    SET llm_model = 'gemma4:e4b', display_name = 'Gemma 4 E4B (Local)'
+  WHERE llm_provider = 'ollama' AND llm_model IN ('qwen3:8b', 'llama3.2');
+
++-- The Swarm migration imports these model references into a foreign key.
++-- A fresh Cloud SQL database has not inventoried a local model host.
++INSERT INTO public.llm_models
++  (model_name, provider_name, display_name, context_window, max_output_tokens,
++   model_tier, speed_tier, loading_priority, is_local, is_available, vendor)
++VALUES
++  ('gemma4:e4b', 'ollama', 'Gemma 4 E4B', 32768, 8192, 'standard', 'fast', 4, true, false, 'ollama')
++ON CONFLICT (model_name, provider_name) DO NOTHING;
++
+ COMMIT;

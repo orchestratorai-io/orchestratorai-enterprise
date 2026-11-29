@@ -1,0 +1,11 @@
+--- 20260928000000_competitor_watch.sql
++++ 20260928000000_competitor_watch.sql
+@@ -65,7 +65,7 @@
+        'cron', '{"expression": "0 7 * * 1", "timezone": "America/Denver"}'::jsonb,
+        'workflow', '{"workflowSlug": "competitor-watch", "input": {"compareWith": "last-run"}}'::jsonb,
+        3600, u.id
+-FROM auth.users u WHERE u.email = 'admin-user@orchestratorai.io'
++FROM auth.users u WHERE u.id = '00000000-0000-0000-0000-000000000000'
+   AND NOT EXISTS (SELECT 1 FROM ambient.triggers WHERE org_slug = 'marketing' AND name = 'Weekly competitor watch');
+
+ COMMIT;

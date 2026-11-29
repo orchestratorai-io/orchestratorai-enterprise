@@ -1,0 +1,18 @@
+--- 20260922220000_risk_and_predictor_are_workflows.sql
++++ 20260922220000_risk_and_predictor_are_workflows.sql
+@@ -112,4 +112,15 @@
+ COMMENT ON CONSTRAINT agents_agent_type_check ON public.agents IS
+   'agent_type selects the family runner. These five are the only ones that dispatch. Workflows are LangGraph endpoints in code and register in WorkflowRegistry — they do not belong in this table.';
+
++-- The Cloud SQL baseline predates the catalog fields restored on the Studio.
++-- Existing v2 rows carried neither IO descriptors nor capability tags.
++ALTER TABLE public.agents
++  ADD COLUMN version text NOT NULL DEFAULT '1.0.0',
++  ADD COLUMN io_schema jsonb,
++  ADD COLUMN capabilities text[];
++UPDATE public.agents SET io_schema = '{}'::jsonb, capabilities = ARRAY[]::text[];
++ALTER TABLE public.agents
++  ALTER COLUMN io_schema SET NOT NULL,
++  ALTER COLUMN capabilities SET NOT NULL;
++
+ COMMIT;

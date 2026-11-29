@@ -63,11 +63,18 @@ npm run test:gcp:migrations
 
 The test restores the baseline into isolated PostgreSQL 15, applies every
 Cloud SQL-compatible migration strictly, and runs the sequence twice to prove
-that recorded migrations are not replayed.
+that the full ledger, including checksums and timestamps, is unchanged on replay.
+It also verifies the system identity, portable workflow and A2A setup, and
+database access rules.
 
-The Supabase demo-login migration is explicitly excluded because this profile
-uses Google OIDC. Exclusions are declared in
-`database/cloud-sql-excluded-migrations.txt`.
+The demo and admin password personas and Supabase media bucket are declared in
+`database/cloud-sql-excluded-migrations.txt`. Google OIDC and GCS provide those
+services on this profile. Migrations that combine portable SQL with Supabase
+setup use targeted diffs in `database/cloud-sql-patches/`. The runner requires
+`patch` and records a checksum covering both the original and the rendered SQL
+for each adapted migration. It rejects changes to a recorded checksum or
+disposition. The checked-in Supabase migrations remain the source for Supabase
+replay.
 
 ## Plan
 

@@ -1,0 +1,33 @@
+--- 20260927220000_system_user_and_ambient_triggers.sql
++++ 20260927220000_system_user_and_ambient_triggers.sql
+@@ -1,26 +1,7 @@
+--- Ambient automation (effort Phase 10).
+---
+--- 1. The system user. System-triggered work runs as NIL_UUID
+---    (createSystemTriggeredContext), and everything keyed by the user has a
+---    foreign key to auth.users: public.conversations (so every ambient fire
+---    failed at the conversation check), llm_usage, workflows.runs. It cannot
+---    sign in: no password, no identity, banned.
+--- 2. ambient.triggers columns that exist in deployed databases but in no
+---    migration (the API writes them), so a fresh database matches.
+-
+-INSERT INTO auth.users (
+-  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+-  raw_app_meta_data, raw_user_meta_data, is_super_admin, banned_until,
+-  created_at, updated_at, confirmation_token, recovery_token, email_change,
+-  email_change_token_current, email_change_token_new, phone_change,
+-  phone_change_token, reauthentication_token, is_sso_user, is_anonymous
+-)
+-VALUES (
+-  '00000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-000000000000',
+-  'authenticated', 'authenticated', 'system@orchestratorai.internal', NULL, NULL,
+-  '{"provider":"system","providers":[]}'::jsonb, '{"display_name":"System (automation)"}'::jsonb,
+-  false, 'infinity', now(), now(), '', '', '', '', '', '', '', '', false, false
+-)
++-- Seed the automation identity required by foreign keys on Cloud SQL.
++-- The user has no Google OIDC identity link.
++INSERT INTO auth.users (id, email)
++VALUES ('00000000-0000-0000-0000-000000000000', 'system@orchestratorai.internal')
+ ON CONFLICT (id) DO NOTHING;
+
+ INSERT INTO authz.users (id, email, display_name, organization_slug, status)
