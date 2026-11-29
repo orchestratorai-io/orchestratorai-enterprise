@@ -22,17 +22,18 @@ export class GoogleOidcIdentityProvider implements IdentityProvider {
     if (typeof claims.iss !== 'string' || claims.iss.trim() === '') {
       throw new UnauthorizedException('Google OIDC token missing issuer claim');
     }
+    const email = claims.email;
+    // A third-party address can outlive Google's original verification.
+    const isAuthoritativeEmail =
+      typeof email === 'string' && claims.email_verified === true &&
+      (email.toLowerCase().endsWith('@gmail.com') ||
+        (typeof claims.hd === 'string' && claims.hd.trim().length > 0));
 
     return {
       id: subject,
       issuer: claims.iss,
       subject,
-      email:
-        typeof claims.email === 'string'
-          ? claims.email
-          : typeof claims.preferred_username === 'string'
-            ? claims.preferred_username
-            : undefined,
+      email: isAuthoritativeEmail ? email : undefined,
       aud: Array.isArray(claims.aud) ? claims.aud.join(',') : claims.aud,
       role: typeof claims.role === 'string' ? claims.role : undefined,
       appMetadata: {},

@@ -65,7 +65,9 @@ The test restores the baseline into isolated PostgreSQL 15, applies every
 Cloud SQL-compatible migration strictly, and runs the sequence twice to prove
 that the full ledger, including checksums and timestamps, is unchanged on replay.
 It also verifies the system identity, portable workflow and A2A setup, and
-database access rules.
+database access rules. The permission fixture verifies first-login identity
+writes, tenant-scoped RBAC, deliberate global grants, and denied access from
+compatibility roles.
 
 The demo and admin password personas and Supabase media bucket are declared in
 `database/cloud-sql-excluded-migrations.txt`. Google OIDC and GCS provide those
@@ -75,6 +77,12 @@ setup use targeted diffs in `database/cloud-sql-patches/`. The runner requires
 for each adapted migration. It rejects changes to a recorded checksum or
 disposition. The checked-in Supabase migrations remain the source for Supabase
 replay.
+
+The API database login uses explicit operation grants and RLS policies on the
+identity and RBAC tables. The API enforces tenant membership through RBAC.
+Google OIDC first login creates an identity without assigning an organization
+or role. Provisioned users keep their existing grants. First-login email
+matching requires a verified Gmail or Google Workspace address.
 
 ## Plan
 

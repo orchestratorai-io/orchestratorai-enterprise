@@ -14,7 +14,9 @@ BEGIN
     WHERE schema_name NOT IN (
       'information_schema',
       'pg_catalog',
-      'pg_toast'
+      'pg_toast',
+      'authz',
+      'orchestrator_deploy'
     )
   LOOP
     EXECUTE format(
@@ -49,10 +51,100 @@ BEGIN
 END
 $$;
 
+-- A built-in Cloud SQL user may start with database administration privileges.
+-- Keep the legacy service-role memberships used by other schemas, while
+-- limiting authz and the migration ledger to their explicitly granted roles.
+ALTER ROLE orchestrator_app NOCREATEROLE NOCREATEDB;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'cloudsqlsuperuser' AND pg_has_role('orchestrator_app', oid, 'MEMBER')
+  ) THEN
+    REVOKE cloudsqlsuperuser FROM orchestrator_app;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb
+      OR rolname IN ('cloudsqlsuperuser', 'pg_read_all_data', 'pg_write_all_data'))
+      AND pg_has_role('orchestrator_app', oid, 'MEMBER')
+  ) THEN
+    RAISE EXCEPTION 'The application login must not inherit unrestricted database access';
+  END IF;
+END
+$$;
+
+REVOKE ALL ON SCHEMA orchestrator_deploy FROM orchestrator_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA orchestrator_deploy FROM orchestrator_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA orchestrator_deploy REVOKE ALL ON TABLES FROM orchestrator_app;
+
+REVOKE ALL ON SCHEMA authz FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON ALL TABLES IN SCHEMA authz FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA authz FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA authz
+  REVOKE ALL ON TABLES FROM anon, authenticated, service_role, orchestrator_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA authz
+  REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role, orchestrator_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA authz
+  REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated, service_role, orchestrator_app;
+GRANT USAGE ON SCHEMA authz TO orchestrator_app;
+GRANT EXECUTE ON FUNCTION
+  authz.rbac_get_organization_users(varchar),
+  authz.rbac_get_user_organizations(uuid),
+  authz.rbac_get_user_permissions(uuid, varchar),
+  authz.rbac_get_user_roles(uuid, varchar),
+  authz.rbac_has_permission(uuid, varchar, varchar, varchar, uuid)
+TO orchestrator_app;
+
+-- This is the trusted API database login. The API checks organization access
+-- through RBAC before serving tenant data. Match the identity/profile calls
+-- and the existing guarded RBAC and entitlement operations, command by command.
+DO $$
+DECLARE
+  allowed record;
+  command text;
+  policy_name text;
+BEGIN
+  FOR allowed IN
+    SELECT * FROM (VALUES
+      ('users', ARRAY['SELECT', 'INSERT']),
+      ('auth_identity_links', ARRAY['SELECT', 'INSERT', 'UPDATE']),
+      ('rbac_roles', ARRAY['SELECT']),
+      ('rbac_permissions', ARRAY['SELECT']),
+      ('rbac_user_org_roles', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+      ('rbac_role_permissions', ARRAY['SELECT', 'INSERT', 'DELETE']),
+      ('rbac_audit_log', ARRAY['SELECT', 'INSERT']),
+      ('org_entitlements', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+    ) AS access(table_name, commands)
+  LOOP
+    EXECUTE format('ALTER TABLE authz.%I ENABLE ROW LEVEL SECURITY', allowed.table_name);
+    FOREACH command IN ARRAY allowed.commands LOOP
+      policy_name := 'orchestrator_app_' || lower(command);
+      EXECUTE format('GRANT %s ON authz.%I TO orchestrator_app', command, allowed.table_name);
+      EXECUTE format('DROP POLICY IF EXISTS %I ON authz.%I', policy_name, allowed.table_name);
+      EXECUTE format(
+        'CREATE POLICY %I ON authz.%I FOR %s TO orchestrator_app %s',
+        policy_name, allowed.table_name, command,
+        CASE command
+          WHEN 'INSERT' THEN 'WITH CHECK (true)'
+          WHEN 'UPDATE' THEN 'USING (true) WITH CHECK (true)'
+          ELSE 'USING (true)'
+        END
+      );
+    END LOOP;
+  END LOOP;
+END
+$$;
+
 -- LangGraph manages its own checkpoint/store tables at runtime: the graph
 -- checkpointer runs ALTER TABLE during setup(), which requires ownership, not
 -- just DML grants. Hand these tables to the application role so the runtime can
 -- migrate them.
+GRANT CREATE ON SCHEMA public TO orchestrator_app;
+
 DO $$
 DECLARE
   langgraph_table TEXT;

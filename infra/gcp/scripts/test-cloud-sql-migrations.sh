@@ -53,9 +53,11 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 
-psql -X -v ON_ERROR_STOP=1 \
-  -c "CREATE ROLE orchestrator_app LOGIN PASSWORD 'app-password';" \
-  >/dev/null
+psql -X -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+CREATE ROLE cloudsqlsuperuser NOLOGIN;
+CREATE ROLE orchestrator_app LOGIN CREATEROLE CREATEDB;
+GRANT cloudsqlsuperuser TO orchestrator_app;
+SQL
 
 "$SCRIPT_DIR/migrate-cloud-sql.sh"
 ledger() {
@@ -85,6 +87,7 @@ ledger > "$state/repeat"
 diff -u "$state/first" "$state/repeat"
 
 psql -X -v ON_ERROR_STOP=1 -f "$SCRIPT_DIR/test-cloud-sql-schema.sql"
+psql -X -v ON_ERROR_STOP=1 -f "$SCRIPT_DIR/test-cloud-sql-oidc-permissions.sql"
 printf 'Migration ledger unchanged on replay (%s applied, %s excluded).\n' \
   "$(awk -F '|' '$2=="applied"{n++} END{print n}' "$state/first")" \
   "$(awk -F '|' '$2=="excluded"{n++} END{print n}' "$state/first")"
