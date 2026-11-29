@@ -3,8 +3,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MIGRATIONS_DIR="$SCRIPT_DIR/../../../supabase/migrations"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+MIGRATIONS_DIR="$REPO_ROOT/supabase/migrations"
 EXCLUSIONS_FILE="$SCRIPT_DIR/../database/cloud-sql-excluded-migrations.txt"
+bash "$REPO_ROOT/scripts/assert-node-runtime.sh"
 docker_host="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
 if [[ "$docker_host" != unix://* || "${DOCKER_HOST-$docker_host}" != unix://* ]]; then
   echo "ERROR: The Cloud SQL migration fixture requires a local Docker Unix socket." >&2
@@ -82,12 +84,26 @@ ledger > "$state/first"
 } | LC_ALL=C sort > "$state/expected"
 cut -d '|' -f 1,2 "$state/first" | diff -u "$state/expected" -
 
+psql -X -v ON_ERROR_STOP=1 -f "$SCRIPT_DIR/test-cloud-sql-oidc-permissions.sql"
+node "$SCRIPT_DIR/test-cloud-sql-checkpointer.mjs" write
+
+# Model the privileges and checkpoint ownership left by an earlier deployment.
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
+GRANT TEMPORARY ON DATABASE orchestrator_ai TO PUBLIC, orchestrator_app;
+GRANT CREATE ON SCHEMA public TO PUBLIC, orchestrator_app;
+ALTER TABLE public.checkpoint_migrations OWNER TO orchestrator_app;
+ALTER TABLE public.checkpoints OWNER TO orchestrator_app;
+ALTER TABLE public.checkpoint_blobs OWNER TO orchestrator_app;
+ALTER TABLE public.checkpoint_writes OWNER TO orchestrator_app;
+SQL
+
 "$SCRIPT_DIR/migrate-cloud-sql.sh"
 ledger > "$state/repeat"
 diff -u "$state/first" "$state/repeat"
 
 psql -X -v ON_ERROR_STOP=1 -f "$SCRIPT_DIR/test-cloud-sql-schema.sql"
 psql -X -v ON_ERROR_STOP=1 -f "$SCRIPT_DIR/test-cloud-sql-oidc-permissions.sql"
+node "$SCRIPT_DIR/test-cloud-sql-checkpointer.mjs" read
 printf 'Migration ledger unchanged on replay (%s applied, %s excluded).\n' \
   "$(awk -F '|' '$2=="applied"{n++} END{print n}' "$state/first")" \
   "$(awk -F '|' '$2=="excluded"{n++} END{print n}' "$state/first")"

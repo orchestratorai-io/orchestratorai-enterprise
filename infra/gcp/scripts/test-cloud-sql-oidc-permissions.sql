@@ -5,6 +5,8 @@ ALTER TABLE authz.fixture_private ENABLE ROW LEVEL SECURITY;
 INSERT INTO authz.fixture_private VALUES (1);
 
 DO $$
+DECLARE
+  helper regprocedure;
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_roles
@@ -27,12 +29,76 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Compatibility roles must not receive the API login permissions';
   END IF;
+
+  IF NOT has_database_privilege('postgres', current_database(), 'CREATE')
+    OR NOT has_database_privilege('postgres', current_database(), 'TEMPORARY')
+    OR NOT has_schema_privilege('postgres', 'public', 'CREATE')
+    OR NOT has_table_privilege('postgres', 'orchestrator_deploy.schema_migrations', 'INSERT')
+  THEN
+    RAISE EXCEPTION 'The migrator must keep its administrative permissions';
+  END IF;
+
+  FOREACH helper IN ARRAY ARRAY[
+    'public.cleanup_expired_pii_mappings()'::regprocedure,
+    'public.decrypt_pii_value(bytea)'::regprocedure,
+    'public.delete_user_pii_data(uuid)'::regprocedure,
+    'public.encrypt_pii_value(text)'::regprocedure,
+    'public.extend_pii_expiration(uuid, integer)'::regprocedure
+  ] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc WHERE oid = helper AND prosecdef
+        AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp']
+    ) OR has_function_privilege('orchestrator_app', helper, 'EXECUTE')
+      OR NOT has_function_privilege('postgres', helper, 'EXECUTE')
+    THEN
+      RAISE EXCEPTION 'PII helper % has unexpected search path or privileges', helper;
+    END IF;
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_class
+    WHERE oid IN ('public.checkpoint_migrations'::regclass, 'public.checkpoints'::regclass,
+                  'public.checkpoint_blobs'::regclass, 'public.checkpoint_writes'::regclass)
+      AND relowner <> 'postgres'::regrole
+  ) OR (SELECT array_agg(v ORDER BY v) FROM public.checkpoint_migrations)
+    IS DISTINCT FROM ARRAY[0, 1, 2, 3, 4]
+  THEN
+    RAISE EXCEPTION 'The migrator must own the checkpoint schema objects and version ledger';
+  END IF;
 END
 $$;
 
 SET LOCAL ROLE orchestrator_app;
 
-CREATE TABLE public.fixture_checkpoint (id integer PRIMARY KEY);
+DO $$
+BEGIN
+  IF NOT has_database_privilege(current_user, current_database(), 'CREATE')
+    OR has_database_privilege(current_user, current_database(), 'TEMPORARY')
+    OR has_schema_privilege(current_user, 'public', 'CREATE')
+    OR has_table_privilege(current_user, 'public.checkpoint_migrations', 'INSERT, UPDATE, DELETE')
+  THEN
+    RAISE EXCEPTION 'The SDK login must keep database CREATE but lose other DDL and version writes';
+  END IF;
+  BEGIN
+    CREATE TABLE public.fixture_checkpoint (id integer PRIMARY KEY);
+    RAISE EXCEPTION 'Runtime unexpectedly created a permanent table in public';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  BEGIN
+    CREATE TEMPORARY TABLE fixture_checkpoint_temp (id integer PRIMARY KEY);
+    RAISE EXCEPTION 'Runtime unexpectedly created a temporary table';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM public.extend_pii_expiration('f0000000-0000-4000-8000-000000000030');
+    RAISE EXCEPTION 'Runtime unexpectedly called a PII maintenance helper';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$$;
 
 DO $$
 DECLARE

@@ -61,6 +61,9 @@ It excludes conversations, documents, usage logs, and automation history.
 npm run test:gcp:migrations
 ```
 
+Install the repository dependencies with `npm ci` on the pinned Node/npm
+versions before running the fixture.
+
 The test restores the baseline into isolated PostgreSQL 15, applies every
 Cloud SQL-compatible migration strictly, and runs the sequence twice to prove
 that the full ledger, including checksums and timestamps, is unchanged on replay.
@@ -83,6 +86,15 @@ identity and RBAC tables. The API enforces tenant membership through RBAC.
 Google OIDC first login creates an identity without assigning an organization
 or role. Provisioned users keep their existing grants. First-login email
 matching requires a verified Gmail or Google Workspace address.
+
+The Cloud SQL migrator owns the LangGraph checkpoint tables and maintains the
+SDK's version ledger. The application login can read the ledger and use the
+checkpoint data tables. It cannot create objects in `public` or create
+temporary objects. It retains database-level CREATE because the pinned
+`PostgresSaver.setup()` builds a `CREATE SCHEMA IF NOT EXISTS` statement even
+when `public` already exists. Review the migrator's checkpoint SQL when
+updating the SDK. The disposable replay fixture checks setup and checkpoint
+data across a replay with legacy privileges and ownership.
 
 ## Plan
 
