@@ -43,13 +43,15 @@
     "turbo": "^2.3.3"
   },
   "overrides": {
+    "@google-cloud/storage": {
+      "retry-request": "8.0.4",
+      "teeny-request": "10.1.4"
+    },
     "body-parser": "2.4.0",
     "brace-expansion": "$brace-expansion",
     "fast-uri": "4.2.3",
     "gaxios": "7.3.0",
     "js-yaml": "5.5.0",
-    "retry-request": "8.0.4",
-    "teeny-request": "10.1.4",
     "uuid": "14.0.1"
   },
   "workspaces": [
