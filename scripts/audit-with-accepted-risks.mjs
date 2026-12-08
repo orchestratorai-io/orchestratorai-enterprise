@@ -1,72 +1,34 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
+import { isAccepted, validateAudit } from './lib/npm-audit-report.mjs';
 
-const acceptedFindings = new Map([
-  [
-    'gaxios',
-    {
-      nodes: ['node_modules/gaxios'],
-      reason:
-        'Accepted until a client enables Vertex AI or the upstream @google-cloud/vertexai dependency chain ships a clean update.',
-    },
-  ],
-  [
-    'uuid',
-    {
-      nodes: ['node_modules/gaxios/node_modules/uuid'],
-      reason:
-        'Accepted until a client enables Vertex AI or the upstream @google-cloud/vertexai dependency chain ships a clean update.',
-    },
-  ],
-]);
-
-const result = spawnSync('npm', ['audit', '--json'], {
-  cwd: process.cwd(),
-  encoding: 'utf8',
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-
-let report;
-try {
-  report = JSON.parse(result.stdout || '{}');
-} catch (error) {
-  console.error('Failed to parse npm audit JSON output.');
-  if (result.stdout) {
-    console.error(result.stdout);
+const acceptedFindings = [];
+function main() {
+  const result = spawnSync('npm', ['audit', '--json', '--audit-level=info'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let findings;
+  try {
+    findings = validateAudit(result);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+    return;
   }
-  if (result.stderr) {
-    console.error(result.stderr);
+
+  if (findings.some((finding) => !isAccepted(finding, acceptedFindings))) {
+    console.error('npm audit found unaccepted vulnerabilities.');
+    for (const finding of findings) {
+      if (!isAccepted(finding, acceptedFindings)) {
+        console.error(`- ${finding.name}@${finding.range} (${finding.severity})`);
+      }
+    }
+    process.exitCode = 1;
+    return;
   }
-  process.exit(1);
+
+  console.log('npm audit accepted-risk gate passed.');
 }
 
-const vulnerabilities = Object.values(report.vulnerabilities ?? {});
-const unexpected = vulnerabilities.filter((finding) => {
-  const accepted = acceptedFindings.get(finding.name);
-  if (!accepted) {
-    return true;
-  }
-  const nodes = finding.nodes ?? [];
-  return (
-    nodes.length !== accepted.nodes.length ||
-    nodes.some((node) => !accepted.nodes.includes(node))
-  );
-});
-
-if (unexpected.length > 0) {
-  console.error('npm audit found unaccepted vulnerabilities:');
-  for (const finding of unexpected) {
-    console.error(`- ${finding.name}@${finding.range} (${finding.severity})`);
-  }
-  process.exit(1);
-}
-
-if (vulnerabilities.length > 0) {
-  console.warn('npm audit findings are limited to accepted risks:');
-  for (const finding of vulnerabilities) {
-    const accepted = acceptedFindings.get(finding.name);
-    console.warn(`- ${finding.name}@${finding.range}: ${accepted.reason}`);
-  }
-}
-
-console.log('npm audit accepted-risk gate passed.');
+main();

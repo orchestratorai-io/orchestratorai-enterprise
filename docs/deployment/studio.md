@@ -81,5 +81,5 @@ database spec's variable and fails on any skip.
 | 3 | `/pipelines` failed on every call | Migration adopted by the ledger but never run | migration | `20260928131500_agent_pipelines_never_ran.sql` |
 | 4 | Web image `npm ci`: "Missing: uuid@11.1.1" | Direct deps declared uuid ^11 against the root override uuid 14; npm 10 (image) and 11 (local) disagree | package.json | `f77ee7d6` |
 | 5 | A red suite was deployed | Commit and deploy were chained without stopping on failure | deploy script | `scripts/test-all.sh`, `7db58527` |
-| 6 | Web tests fail locally on Node 25+ (`localStorage.clear` undefined) | Node's global `localStorage` shadows jsdom's | vite config | `execArgv: ['--no-experimental-webstorage']` |
+| 6 | Web tests fail locally on Node 25+ (`localStorage.clear` undefined) | Node's global `localStorage` shadows jsdom's | web test setup | Use Web Storage from the jsdom window |
 | 7 | Migrations recorded as applied that never ran | The ledger "adopted" every file on its first run | baseline + bootstrap + drift check | `supabase/baseline/`, `scripts/baseline/` |

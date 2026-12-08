@@ -7,8 +7,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 DATABASE_DIR="$SCRIPT_DIR/../database"
 MIGRATIONS_DIR="$REPO_ROOT/supabase/migrations"
 EXCLUSIONS_FILE="$DATABASE_DIR/cloud-sql-excluded-migrations.txt"
+PATCHES_DIR="$DATABASE_DIR/cloud-sql-patches"
 
-required_commands=(awk psql sha256sum rg)
+required_commands=(awk patch psql sha256sum rg)
 for required_command in "${required_commands[@]}"; do
   if ! command -v "$required_command" >/dev/null 2>&1; then
     echo "ERROR: Required command is unavailable: $required_command" >&2
@@ -20,6 +21,28 @@ required_env=(PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD)
 for required_name in "${required_env[@]}"; do
   if [ -z "${!required_name:-}" ]; then
     echo "ERROR: Required environment variable is unset: $required_name" >&2
+    exit 1
+  fi
+done
+
+migration_work="$(mktemp -d)"
+trap 'rm -rf -- "$migration_work"' EXIT
+migration_paths="$(find "$MIGRATIONS_DIR" -type f -name '*.sql' | sort)"
+
+while IFS= read -r excluded_name; do
+  if [ -z "$excluded_name" ] || [[ "$excluded_name" == \#* ]]; then
+    continue
+  fi
+  if [ ! -f "$MIGRATIONS_DIR/$excluded_name" ]; then
+    echo "ERROR: Excluded migration does not exist: $excluded_name" >&2
+    exit 1
+  fi
+done < "$EXCLUSIONS_FILE"
+
+for patch_path in "$PATCHES_DIR"/*.sql.patch; do
+  patch_name="$(basename "$patch_path" .patch)"
+  if [ ! -f "$MIGRATIONS_DIR/$patch_name" ] || rg -Fxq "$patch_name" "$EXCLUSIONS_FILE"; then
+    echo "ERROR: Patch must match an applicable migration: $patch_name" >&2
     exit 1
   fi
 done
@@ -93,19 +116,21 @@ else
   "
 fi
 
-while IFS= read -r excluded_name; do
-  if [ -z "$excluded_name" ] || [[ "$excluded_name" == \#* ]]; then
-    continue
-  fi
-  if [ ! -f "$MIGRATIONS_DIR/$excluded_name" ]; then
-    echo "ERROR: Excluded migration does not exist: $excluded_name" >&2
-    exit 1
-  fi
-done < "$EXCLUSIONS_FILE"
-
 while IFS= read -r migration_path; do
   migration_name="$(basename "$migration_path")"
   migration_checksum="$(sha256sum "$migration_path" | awk '{print $1}')"
+  migration_status=applied
+  if rg -Fxq "$migration_name" "$EXCLUSIONS_FILE"; then
+    migration_status=excluded
+  fi
+  patch_path="$PATCHES_DIR/$migration_name.patch"
+  if [ -f "$patch_path" ]; then
+    adapted_path="$migration_work/$migration_name"
+    patch -s -f -F 0 -o "$adapted_path" "$migration_path" "$patch_path"
+    adapted_checksum="$(sha256sum "$adapted_path" | awk '{print $1}')"
+    migration_checksum="$(printf '%s\n' "$migration_checksum" "$adapted_checksum" | sha256sum | awk '{print $1}')"
+    migration_path="$adapted_path"
+  fi
   stored_record="$(
     sql_scalar "
       SELECT status || ':' || sha256
@@ -121,11 +146,15 @@ while IFS= read -r migration_path; do
       echo "ERROR: Migration checksum changed after recording: $migration_name" >&2
       exit 1
     fi
+    if [ "$stored_status" != "$migration_status" ]; then
+      echo "ERROR: Migration disposition changed after recording: $migration_name" >&2
+      exit 1
+    fi
     echo "Already $stored_status: $migration_name"
     continue
   fi
 
-  if rg -Fxq "$migration_name" "$EXCLUSIONS_FILE"; then
+  if [ "$migration_status" = excluded ]; then
     echo "Recording provider-inapplicable migration: $migration_name"
     "${psql_base[@]}" -c "
       INSERT INTO orchestrator_deploy.schema_migrations (
@@ -160,7 +189,7 @@ while IFS= read -r migration_path; do
       -f "$migration_path" \
       -c "$tracking_statement"
   fi
-done < <(find "$MIGRATIONS_DIR" -type f -name '*.sql' | sort)
+done <<<"$migration_paths"
 
 apply_file_transactionally "$SCRIPT_DIR/cloud-sql-deployment-policy.sql"
 apply_file_transactionally "$SCRIPT_DIR/cloud-sql-post-migrate.sql"

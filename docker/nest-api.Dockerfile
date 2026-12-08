@@ -8,7 +8,7 @@
 ARG TURBO_FILTER
 ARG APP_DIR
 
-FROM node:22-bookworm-slim AS build
+FROM node:22.23.5-bookworm-slim AS build
 WORKDIR /app
 ENV NO_UPDATE_NOTIFIER=1 \
     NPM_CONFIG_AUDIT=false \
@@ -16,15 +16,16 @@ ENV NO_UPDATE_NOTIFIER=1 \
     NPM_CONFIG_LOGLEVEL=error \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     TURBO_TELEMETRY_DISABLED=1
-COPY package.json package-lock.json turbo.json ./
+COPY .nvmrc package.json package-lock.json turbo.json ./
+COPY scripts/assert-node-runtime.sh scripts/
 COPY packages ./packages
 COPY apps ./apps
-RUN npm ci --no-audit --fund=false --loglevel=error
+RUN bash scripts/assert-node-runtime.sh && npm ci --no-audit --fund=false --loglevel=error
 ARG TURBO_FILTER
 RUN npx turbo run build --filter="${TURBO_FILTER}"
 RUN npm prune --omit=dev --no-audit --fund=false --loglevel=error
 
-FROM node:22-bookworm-slim AS runner
+FROM node:22.23.5-bookworm-slim AS runner
 ARG APP_DIR
 WORKDIR /app
 ENV NODE_ENV=production

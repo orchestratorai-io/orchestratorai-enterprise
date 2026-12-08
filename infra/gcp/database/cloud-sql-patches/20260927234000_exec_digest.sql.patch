@@ -1,0 +1,11 @@
+--- 20260927234000_exec_digest.sql
++++ 20260927234000_exec_digest.sql
+@@ -35,7 +35,7 @@
+        'cron', '{"expression": "0 16 * * 5", "timezone": "America/Denver"}'::jsonb,
+        'workflow', '{"workflowSlug": "exec-digest", "input": {"organizations": ["corporate", "finance", "human-resources", "marketing", "engineering", "building"]}}'::jsonb,
+        3600, u.id
+-FROM auth.users u WHERE u.email = 'admin-user@orchestratorai.io'
++FROM auth.users u WHERE u.id = '00000000-0000-0000-0000-000000000000'
+   AND NOT EXISTS (SELECT 1 FROM ambient.triggers WHERE org_slug = 'corporate' AND name = 'Weekly exec digest');
+
+ COMMIT;

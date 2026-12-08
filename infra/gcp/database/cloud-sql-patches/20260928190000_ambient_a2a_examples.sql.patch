@@ -1,0 +1,41 @@
+--- 20260928190000_ambient_a2a_examples.sql
++++ 20260928190000_ambient_a2a_examples.sql
+@@ -1,24 +1,10 @@
+ -- The examples of the ambient push and A2A effort (Phase 5).
+ --
+--- Invoice intake, two ways in, one event:
+---   * a file dropped in storage intake/invoices/<PO number>/<file>
+---   * a partner's A2A call to send-invoice (the invoice as text, the PO as data)
+--- both raise invoice.received in finance (channel 'storage' or 'a2a'); a
+--- trigger per channel starts Invoice Review, which waits for a person. The
+--- A2A one replies to the partner through send-invoice once the run ends.
+---
++-- A partner's invoice event starts Invoice Review through A2A.
+ -- Submittal review over A2A: request-submittal-review (building) starts
+ -- Submittal Review with the caller's text and spec section; the caller can
+ -- stream it (SendStreamingMessage) to its human gate and beyond.
+ BEGIN;
+-
+-INSERT INTO storage.buckets (id, name, public)
+-VALUES ('intake', 'intake', false)
+-ON CONFLICT (id) DO NOTHING;
+-
+-INSERT INTO ambient.storage_watches (org_slug, bucket, prefix, event)
+-VALUES ('finance', 'intake', 'invoices/', 'invoice.received')
+-ON CONFLICT (org_slug, bucket, prefix, event) DO NOTHING;
+
+ INSERT INTO public.agents
+   (slug, organization_slug, name, description, version, agent_type, department, tags, io_schema, capabilities, context, llm_config, metadata)
+@@ -45,12 +31,6 @@
+   (org_slug, name, description, source_type, source_config, condition, action_config,
+    trigger_kind, trigger_config, response_kind, response_config)
+ SELECT * FROM (VALUES
+-  ('finance', 'Invoice dropped in intake',
+-   'A file in storage intake/invoices/<PO number>/ is reviewed against that PO.',
+-   'event', '{"event": "invoice.received"}'::jsonb, '{"channel": "storage"}'::jsonb,
+-   '{"workflowSlug": "invoice-review", "inputFromEvent": {"poNumber": "folders.1"}, "documentFromEvent": true}'::jsonb,
+-   'event', '{"event": "invoice.received"}'::jsonb, 'workflow',
+-   '{"workflowSlug": "invoice-review", "inputFromEvent": {"poNumber": "folders.1"}, "documentFromEvent": true}'::jsonb),
+   ('finance', 'Invoice sent by a partner',
+    'An invoice a partner sent over A2A (send-invoice) is reviewed against its PO; the partner hears the outcome.',
+    'event', '{"event": "invoice.received"}'::jsonb, '{"channel": "a2a"}'::jsonb,

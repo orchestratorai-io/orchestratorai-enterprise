@@ -1,0 +1,24 @@
+--- 20260922200000_register_cloud_providers.sql
++++ 20260922200000_register_cloud_providers.sql
+@@ -24,3 +24,21 @@
+       is_active = EXCLUDED.is_active,
+       is_local = EXCLUDED.is_local,
+       updated_at = now();
++
++-- Register the OpenRouter model used by later workflow model-profile seeds.
++INSERT INTO public.llm_providers
++  (name, display_name, api_base_url, configuration_json, is_active, is_local)
++VALUES
++  ('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1',
++   '{"auth_type":"bearer","aggregator":true}'::jsonb, true, false)
++ON CONFLICT (name) DO NOTHING;
++
++INSERT INTO public.llm_models
++  (model_name, provider_name, display_name, context_window, max_output_tokens,
++   pricing_info_json, capabilities, vendor)
++VALUES
++  ('google/gemini-2.5-flash-lite', 'openrouter', 'Google: Gemini 2.5 Flash Lite',
++   1048576, 65535,
++   '{"source":"openrouter","input_per_1k":0.0001,"output_per_1k":0.0004}'::jsonb,
++   '["text","image","file","audio","video"]'::jsonb, 'google')
++ON CONFLICT (model_name, provider_name) DO NOTHING;

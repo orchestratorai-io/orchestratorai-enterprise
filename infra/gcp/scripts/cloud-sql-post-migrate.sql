@@ -4,6 +4,33 @@
 -- Schema and table creation belongs exclusively to the baseline and ordered
 -- migrations. This final step only grants the application role access.
 
+-- Reclaim checkpoint tables before the schema-wide grants below.
+DO $$
+DECLARE
+  added_runtime_membership boolean := false;
+BEGIN
+  -- Earlier releases handed the checkpoint tables to the app. A PostgreSQL
+  -- 15 migrator with CREATEROLE can acquire the old owner's rights for this
+  -- transaction and discard that membership immediately after transfer.
+  IF NOT pg_has_role(current_user, 'orchestrator_app', 'USAGE') AND EXISTS (
+    SELECT 1 FROM pg_class
+    WHERE oid IN ('public.checkpoint_migrations'::regclass, 'public.checkpoints'::regclass,
+                  'public.checkpoint_blobs'::regclass, 'public.checkpoint_writes'::regclass)
+      AND relowner = 'orchestrator_app'::regrole
+  ) THEN
+    EXECUTE format('GRANT orchestrator_app TO %I', current_user);
+    added_runtime_membership := true;
+  END IF;
+  ALTER TABLE public.checkpoint_migrations OWNER TO CURRENT_USER;
+  ALTER TABLE public.checkpoints OWNER TO CURRENT_USER;
+  ALTER TABLE public.checkpoint_blobs OWNER TO CURRENT_USER;
+  ALTER TABLE public.checkpoint_writes OWNER TO CURRENT_USER;
+  IF added_runtime_membership THEN
+    EXECUTE format('REVOKE orchestrator_app FROM %I', current_user);
+  END IF;
+END
+$$;
+
 DO $$
 DECLARE
   schema_name_value TEXT;
@@ -14,7 +41,9 @@ BEGIN
     WHERE schema_name NOT IN (
       'information_schema',
       'pg_catalog',
-      'pg_toast'
+      'pg_toast',
+      'authz',
+      'orchestrator_deploy'
     )
   LOOP
     EXECUTE format(
@@ -49,23 +78,147 @@ BEGIN
 END
 $$;
 
--- LangGraph manages its own checkpoint/store tables at runtime: the graph
--- checkpointer runs ALTER TABLE during setup(), which requires ownership, not
--- just DML grants. Hand these tables to the application role so the runtime can
--- migrate them.
+-- A built-in Cloud SQL user may start with database administration privileges.
+-- Keep the legacy service-role memberships used by other schemas, while
+-- limiting authz and the migration ledger to their explicitly granted roles.
+ALTER ROLE orchestrator_app NOCREATEROLE NOCREATEDB;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'cloudsqlsuperuser' AND pg_has_role('orchestrator_app', oid, 'MEMBER')
+  ) THEN
+    REVOKE cloudsqlsuperuser FROM orchestrator_app;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb
+      OR rolname IN ('cloudsqlsuperuser', 'pg_read_all_data', 'pg_write_all_data'))
+      AND pg_has_role('orchestrator_app', oid, 'MEMBER')
+  ) THEN
+    RAISE EXCEPTION 'The application login must not inherit unrestricted database access';
+  END IF;
+END
+$$;
+
+REVOKE ALL ON SCHEMA orchestrator_deploy FROM orchestrator_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA orchestrator_deploy FROM orchestrator_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA orchestrator_deploy REVOKE ALL ON TABLES FROM orchestrator_app;
+
+REVOKE ALL ON SCHEMA authz FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON ALL TABLES IN SCHEMA authz FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA authz FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA authz
+  REVOKE ALL ON TABLES FROM anon, authenticated, service_role, orchestrator_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA authz
+  REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role, orchestrator_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA authz
+  REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated, service_role, orchestrator_app;
+GRANT USAGE ON SCHEMA authz TO orchestrator_app;
+GRANT EXECUTE ON FUNCTION
+  authz.rbac_get_organization_users(varchar),
+  authz.rbac_get_user_organizations(uuid),
+  authz.rbac_get_user_permissions(uuid, varchar),
+  authz.rbac_get_user_roles(uuid, varchar),
+  authz.rbac_has_permission(uuid, varchar, varchar, varchar, uuid)
+TO orchestrator_app;
+
+-- This is the trusted API database login. The API checks organization access
+-- through RBAC before serving tenant data. Match the identity/profile calls
+-- and the existing guarded RBAC and entitlement operations, command by command.
 DO $$
 DECLARE
-  langgraph_table TEXT;
+  allowed record;
+  command text;
+  policy_name text;
 BEGIN
-  FOR langgraph_table IN
-    SELECT tablename
-    FROM pg_tables
-    WHERE schemaname = 'public'
-      AND (tablename LIKE 'checkpoint%' OR tablename LIKE 'store%')
+  FOR allowed IN
+    SELECT * FROM (VALUES
+      ('users', ARRAY['SELECT', 'INSERT']),
+      ('auth_identity_links', ARRAY['SELECT', 'INSERT', 'UPDATE']),
+      ('rbac_roles', ARRAY['SELECT']),
+      ('rbac_permissions', ARRAY['SELECT']),
+      ('rbac_user_org_roles', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+      ('rbac_role_permissions', ARRAY['SELECT', 'INSERT', 'DELETE']),
+      ('rbac_audit_log', ARRAY['SELECT', 'INSERT']),
+      ('org_entitlements', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+    ) AS access(table_name, commands)
   LOOP
+    EXECUTE format('ALTER TABLE authz.%I ENABLE ROW LEVEL SECURITY', allowed.table_name);
+    FOREACH command IN ARRAY allowed.commands LOOP
+      policy_name := 'orchestrator_app_' || lower(command);
+      EXECUTE format('GRANT %s ON authz.%I TO orchestrator_app', command, allowed.table_name);
+      EXECUTE format('DROP POLICY IF EXISTS %I ON authz.%I', policy_name, allowed.table_name);
+      EXECUTE format(
+        'CREATE POLICY %I ON authz.%I FOR %s TO orchestrator_app %s',
+        policy_name, allowed.table_name, command,
+        CASE command
+          WHEN 'INSERT' THEN 'WITH CHECK (true)'
+          WHEN 'UPDATE' THEN 'USING (true) WITH CHECK (true)'
+          ELSE 'USING (true)'
+        END
+      );
+    END LOOP;
+  END LOOP;
+END
+$$;
+
+-- PostgresSaver.setup() in the pinned SDK runs CREATE SCHEMA IF NOT EXISTS
+-- even when its schema already exists. Keep database CREATE for that step.
+-- The migrator prepares the checkpoint tables below; the app needs neither
+-- temporary objects nor the ability to create objects in public.
+REVOKE ALL ON DATABASE orchestrator_ai FROM orchestrator_app;
+GRANT CONNECT, CREATE ON DATABASE orchestrator_ai TO orchestrator_app;
+REVOKE TEMPORARY ON DATABASE orchestrator_ai FROM PUBLIC, anon, authenticated, service_role;
+GRANT TEMPORARY ON DATABASE orchestrator_ai TO CURRENT_USER;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+GRANT CREATE ON SCHEMA public TO CURRENT_USER;
+
+-- The API does not call these legacy owner-privileged helpers. Remove the
+-- generic schema-wide grant above as well as any inherited EXECUTE.
+REVOKE EXECUTE ON FUNCTION
+  public.cleanup_expired_pii_mappings(),
+  public.decrypt_pii_value(bytea),
+  public.delete_user_pii_data(uuid),
+  public.encrypt_pii_value(text),
+  public.extend_pii_expiration(uuid, integer)
+FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+
+-- @langchain/langgraph-checkpoint-postgres 1.0.4 has migrations 0 through 4.
+-- The Cloud SQL baseline defines the four tables (0–3); version 4 makes the
+-- checkpoint blob nullable. Record the known versions before the runtime
+-- calls setup(), which then only reads the version ledger.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.checkpoint_migrations WHERE v NOT BETWEEN 0 AND 4) THEN
+    RAISE EXCEPTION 'Unexpected LangGraph checkpoint migration version';
+  END IF;
+END
+$$;
+ALTER TABLE public.checkpoint_blobs ALTER COLUMN blob DROP NOT NULL;
+INSERT INTO public.checkpoint_migrations (v) SELECT generate_series(0, 4)
+ON CONFLICT (v) DO NOTHING;
+REVOKE ALL ON public.checkpoint_migrations FROM PUBLIC, anon, authenticated, service_role, orchestrator_app;
+GRANT SELECT ON public.checkpoint_migrations TO orchestrator_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.checkpoints, public.checkpoint_blobs, public.checkpoint_writes
+TO orchestrator_app;
+
+DROP POLICY IF EXISTS orchestrator_app_checkpoint_versions ON public.checkpoint_migrations;
+CREATE POLICY orchestrator_app_checkpoint_versions ON public.checkpoint_migrations
+FOR SELECT TO orchestrator_app USING (true);
+
+DO $$
+DECLARE
+  checkpoint_table text;
+BEGIN
+  FOREACH checkpoint_table IN ARRAY ARRAY['checkpoints', 'checkpoint_blobs', 'checkpoint_writes'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS orchestrator_app_checkpoint_data ON public.%I', checkpoint_table);
     EXECUTE format(
-      'ALTER TABLE public.%I OWNER TO orchestrator_app',
-      langgraph_table
+      'CREATE POLICY orchestrator_app_checkpoint_data ON public.%I TO orchestrator_app USING (true) WITH CHECK (true)',
+      checkpoint_table
     );
   END LOOP;
 END
@@ -91,6 +244,11 @@ $$;
 
 DO $$
 BEGIN
+  IF has_database_privilege('orchestrator_app', current_database(), 'TEMPORARY')
+    OR has_schema_privilege('orchestrator_app', 'public', 'CREATE')
+  THEN
+    RAISE EXCEPTION 'The application login retains unneeded CREATE or TEMP privileges';
+  END IF;
   IF NOT has_schema_privilege('orchestrator_app', 'public', 'USAGE') THEN
     RAISE EXCEPTION 'orchestrator_app is missing USAGE on public schema';
   END IF;

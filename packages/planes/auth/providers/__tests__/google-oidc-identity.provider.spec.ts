@@ -22,6 +22,8 @@ describe('GoogleOidcIdentityProvider', () => {
       iss: 'https://accounts.google.com',
       aud: 'my-client-id',
       email: 'user@example.com',
+      email_verified: true,
+      hd: 'example.com',
     });
 
     const result = await provider.validateToken('valid-token');
@@ -76,19 +78,36 @@ describe('GoogleOidcIdentityProvider', () => {
     );
   });
 
-  it('uses preferred_username as email fallback when email claim is absent', async () => {
+  it.each([
+    { preferred_username: 'username@example.com' },
+    { email: 'user@example.com', email_verified: true },
+    { email: 'user@example.com', email_verified: false, hd: 'example.com' },
+    { email: 'user@gmail.com' },
+  ])('omits an address without authoritative email evidence', async (emailClaims) => {
     mockVerify.mockResolvedValueOnce({
       sub: 'google-user-001',
       iss: 'https://accounts.google.com',
       aud: 'my-client-id',
-      preferred_username: 'username@example.com',
+      ...emailClaims,
     });
 
-    const result = await provider.validateToken(
-      'token-with-preferred-username',
-    );
+    const result = await provider.validateToken('fixture-token');
 
-    expect(result.email).toBe('username@example.com');
+    expect(result.email).toBeUndefined();
+  });
+
+  it('accepts a verified Gmail address', async () => {
+    mockVerify.mockResolvedValueOnce({
+      sub: 'google-user-001',
+      iss: 'https://accounts.google.com',
+      aud: 'my-client-id',
+      email: 'test-account@gmail.com',
+      email_verified: true,
+    });
+
+    await expect(provider.validateToken('fixture-token')).resolves.toMatchObject({
+      email: 'test-account@gmail.com',
+    });
   });
 
   it('passes the correct config labels to verifyOidcTokenFromEnv', async () => {

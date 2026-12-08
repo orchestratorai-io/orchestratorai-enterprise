@@ -19,18 +19,18 @@ options:
 
 steps:
   - id: 'install-deps'
-    name: 'node:22-bookworm'
-    entrypoint: 'npm'
-    args: ['ci', '--no-audit', '--fund=false']
+    name: 'node:22.23.5-bookworm'
+    entrypoint: 'bash'
+    args: ['-c', 'bash scripts/assert-node-runtime.sh && npm ci --no-audit --fund=false']
 
   - id: 'lint-api'
-    name: 'node:22-bookworm'
+    name: 'node:22.23.5-bookworm'
     entrypoint: 'npm'
     args: ['run', 'lint', '-w', '@orchestratorai/platform-api']
     waitFor: ['install-deps']
 
   - id: 'lint-web'
-    name: 'node:22-bookworm'
+    name: 'node:22.23.5-bookworm'
     entrypoint: 'npm'
     args: ['run', 'lint', '-w', '@orchestratorai/platform-web']
     waitFor: ['install-deps']

@@ -1,0 +1,16 @@
+--- 20260928070000_ambient_events.sql
++++ 20260928070000_ambient_events.sql
+@@ -6,6 +6,13 @@
+ -- is stored here first, then emitted with its id. Triggers match it by name:
+ -- source_type 'event', source_config.event = the name.
+ BEGIN;
++
++-- The older Cloud SQL trigger constraint predates pushed events.
++ALTER TABLE ambient.triggers DROP CONSTRAINT triggers_source_type_check;
++ALTER TABLE ambient.triggers ADD CONSTRAINT triggers_source_type_check
++  CHECK (source_type IN ('cron', 'database', 'filesystem', 'infrastructure',
++    'log_pattern', 'email', 'browser', 'external_data', 'custom', 'internal-a2a',
++    'external-a2a', 'event'));
+
+ CREATE TABLE ambient.events (
+   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

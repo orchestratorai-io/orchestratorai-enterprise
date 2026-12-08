@@ -1,0 +1,19 @@
+--- 20261001110000_retire_secure_conversations_tables.sql
++++ 20261001110000_retire_secure_conversations_tables.sql
+@@ -7,16 +7,10 @@
+ -- The ambient tables are dropped without CASCADE so an unexpected dependency
+ -- fails the migration loudly. Their indexes, constraints and the
+ -- service_role_all_a2a_inbound_nonces policy go with them.
+---
+--- The guardhouse schema (a2a_messages, external_agents, nonces_seen) is an
+--- orphan that no code or view references; it is dropped with CASCADE to take
+--- its tables and indexes.
+ BEGIN;
+
+ DROP TABLE ambient.a2a_inbound_nonces;
+ DROP TABLE ambient.a2a_messages;
+ DROP TABLE ambient.external_agents;
+
+-DROP SCHEMA guardhouse CASCADE;
+-
+ COMMIT;
